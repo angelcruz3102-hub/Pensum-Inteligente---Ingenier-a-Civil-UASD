@@ -1,9 +1,8 @@
 /* =========================================================================
    Pensum Inteligente · Ingeniería Civil UASD
    app.js — lógica completa
+   v1.0.1 — Fix: acordeón de semestres + checkboxes de Próximo + nota directa.
    Submódulos en IIFE que comparten el namespace global App.
-   Orden: utilidades → Store → Pensum → Motor → Notas → Horario →
-          Agenda → Bloqueos → Respaldo → UI → Router → Pruebas → arranque.
    ========================================================================= */
 
 /* ---------- Utilidades ---------- */
@@ -422,6 +421,7 @@
     };
   };
 
+  /* F3: setNota infiere estado desde la nota si estaba pendiente/cursando. */
   P.setNota = function (codigo, nota) {
     if (nota !== null && nota !== undefined) {
       if (typeof nota !== 'number' || isNaN(nota) || nota < 0 || nota > 100) {
@@ -432,18 +432,29 @@
     const regAnterior = regs[codigo] ? U.clone(regs[codigo]) : null;
     const reg = regs[codigo] || _regDefault();
     reg.nota = (nota === undefined) ? null : nota;
+    const estadoAntes = reg.estado;
 
     if (reg.estado === 'retirada') {
       reg.nota = null;
-    } else if (reg.estado === 'aprobada' && reg.nota !== null && reg.nota < 70) {
-      reg.estado = 'reprobada';
-    } else if (reg.estado === 'reprobada' && reg.nota !== null && reg.nota >= 70) {
-      reg.estado = 'aprobada';
+    } else if (reg.nota !== null && reg.nota !== undefined) {
+      if (reg.estado === 'pendiente' || reg.estado === 'cursando') {
+        reg.estado = (reg.nota >= 70) ? 'aprobada' : 'reprobada';
+        if (!reg.periodo) reg.periodo = App.Store.estado.config.periodoActual;
+      } else if (reg.estado === 'aprobada' && reg.nota < 70) {
+        reg.estado = 'reprobada';
+      } else if (reg.estado === 'reprobada' && reg.nota >= 70) {
+        reg.estado = 'aprobada';
+      }
     }
 
     regs[codigo] = reg;
     App.Store.guardar();
-    return { cambiado: true, anterior: regAnterior, estadoAplicado: reg.estado };
+    return {
+      cambiado: true,
+      anterior: regAnterior,
+      estadoAplicado: reg.estado,
+      estadoCambiado: estadoAntes !== reg.estado
+    };
   };
 
   P.setPeriodo = function (codigo, periodo) {
@@ -593,16 +604,12 @@
     return { total: materias.length, aprobadas, creditosTot, creditosAp, materias };
   };
 })();
-
 /* ---------- Motor (recomendación de materias) ---------- */
 (function () {
   'use strict';
   const App = window.App;
   const P = App.Pensum;
   const M = App.Motor = {};
-
-  M._cacheDesbloquea = null;
-  M._cacheProfundidad = null;
 
   function dependientes(m) {
     const todos = P.all();
@@ -926,9 +933,8 @@
     return ai < bf && af > bi;
   };
 
-  H.franjasDeMateria = function (codigo, incluirPreseleccion) {
-    const franjas = P.getHorario(codigo).map(f => ({ ...f, codigo, tipo: 'materia' }));
-    return franjas;
+  H.franjasDeMateria = function (codigo) {
+    return P.getHorario(codigo).map(f => ({ ...f, codigo, tipo: 'materia' }));
   };
 
   H.todasLasFranjasActivas = function () {
@@ -1269,8 +1275,7 @@
     };
   };
 })();
-
-/* ---------- UI ---------- */
+/* ---------- UI · helpers · tema · toast · modal · Pensum ---------- */
 (function () {
   'use strict';
   const App = window.App;
@@ -1279,6 +1284,7 @@
   const UI = App.UI = {};
 
   UI.filtrosPensum = { texto: '', estados: 'todas', tipo: 'todos' };
+  UI.semestresAbiertos = new Set([1, 2, 3]);
   UI.calculadoraCodigo = null;
   UI.calculadoraMetaLibre = 75;
   UI.tabHorario = 'semana';
@@ -1591,18 +1597,16 @@
     return true;
   }
 
+  /* F1: Handler JS explícito en <summary> con preventDefault() + toggle manual de details.open,
+         ignorando clicks sobre [data-accion="marcar-semestre"]. */
   UI.actualizarListaPensum = function () {
     const lista = document.getElementById('pensum-lista');
     const contador = document.getElementById('pensum-contador');
     if (!lista) return;
 
-    const abiertos = new Set();
-    lista.querySelectorAll('details[open]').forEach(function (d) {
-      if (d.dataset.semestre) abiertos.add(d.dataset.semestre);
-    });
-
     const semestres = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     let totalResultados = 0;
+    const hayFiltroActivo = UI.filtrosPensum.estados !== 'todas' || UI.filtrosPensum.tipo !== 'todos' || Boolean(UI.filtrosPensum.texto.trim());
     lista.innerHTML = '';
 
     semestres.forEach(function (sem) {
@@ -1612,7 +1616,9 @@
 
       const stats = P.semestreStats(sem);
       const details = el('details', { className: 'semestre', dataset: { semestre: sem } });
-      if (abiertos.has(String(sem))) details.open = true;
+      if (hayFiltroActivo || UI.semestresAbiertos.has(sem)) {
+        details.open = true;
+      }
 
       const summary = el('summary');
       const cabTexto = el('div', { className: 'semestre-cabecera-texto' });
@@ -1626,18 +1632,22 @@
         className: 'btn btn-sm btn-fantasma', type: 'button',
         textContent: 'Marcar aprobado', dataset: { accion: 'marcar-semestre', semestre: sem }
       });
-      btnMarcar.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        marcarSemestreAprobado(sem);
-      });
       summary.appendChild(btnMarcar);
+
+      summary.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-accion="marcar-semestre"]')) return;
+        ev.preventDefault();
+        details.open = !details.open;
+        if (details.open) UI.semestresAbiertos.add(sem);
+        else UI.semestresAbiertos.delete(sem);
+      });
 
       details.appendChild(summary);
 
       const contMat = el('div', { className: 'semestre-materias' });
       materias.forEach(function (m) { contMat.appendChild(renderTarjetaMateria(m)); });
       details.appendChild(contMat);
+
       lista.appendChild(details);
     });
 
@@ -1648,17 +1658,33 @@
     if (contador) {
       contador.innerHTML = '';
       contador.appendChild(el('span', { textContent: totalResultados + ' materia(s) mostrada(s)' }));
-      if (UI.filtrosPensum.estados !== 'todas' || UI.filtrosPensum.tipo !== 'todos' || UI.filtrosPensum.texto) {
+      const accBar = el('div', { className: 'fila', style: { gap: '6px' } });
+      const todosAbiertos = UI.semestresAbiertos.size >= 11;
+      const btnExpandir = el('button', {
+        className: 'btn btn-sm btn-fantasma',
+        type: 'button',
+        textContent: todosAbiertos ? 'Contraer todos' : 'Expandir todos'
+      });
+      btnExpandir.addEventListener('click', function () {
+        if (todosAbiertos) UI.semestresAbiertos.clear();
+        else [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].forEach(function (s) { UI.semestresAbiertos.add(s); });
+        UI.actualizarListaPensum();
+      });
+      accBar.appendChild(btnExpandir);
+
+      if (hayFiltroActivo) {
         const btn = el('button', { className: 'btn btn-sm btn-fantasma', type: 'button', textContent: 'Limpiar filtros' });
         btn.addEventListener('click', function () {
           UI.filtrosPensum = { texto: '', estados: 'todas', tipo: 'todos' };
           UI.renderPensum();
         });
-        contador.appendChild(btn);
+        accBar.appendChild(btn);
       }
+      contador.appendChild(accBar);
     }
   };
 
+  /* F2: inputNota.disabled solo cuando estado === 'retirada'. */
   function renderTarjetaMateria(m) {
     const estado = P.getEstado(m.codigo);
     const nota = P.getNota(m.codigo);
@@ -1736,11 +1762,11 @@
     const inputNota = el('input', {
       className: 'campo', type: 'number', attrs: {
         min: 0, max: 100, step: 0.01, inputmode: 'decimal',
-        'aria-label': 'Nota final de ' + m.codigo, placeholder: 'Nota'
+        'aria-label': 'Nota final de ' + m.codigo, placeholder: 'Nota (0-100)'
       }, dataset: { codigo: m.codigo, accion: 'cambiar-nota' }
     });
     if (nota !== null) inputNota.value = nota;
-    inputNota.disabled = !(estado === 'aprobada' || estado === 'reprobada');
+    inputNota.disabled = (estado === 'retirada');
     acciones.appendChild(inputNota);
 
     const btnDetalle = el('button', {
@@ -1754,21 +1780,22 @@
   }
 
   function manejarClickPensum(ev) {
-    const btn = ev.target.closest('[data-accion="marcar-semestre"]');
-    if (btn) {
-      ev.preventDefault();
-      const sem = parseInt(btn.dataset.semestre, 10);
-      if (!isNaN(sem)) marcarSemestreAprobado(sem);
-    }
+    const btnMarcar = ev.target.closest('[data-accion="marcar-semestre"]');
+    if (!btnMarcar) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const sem = parseInt(btnMarcar.dataset.semestre, 10);
+    if (!isNaN(sem)) marcarSemestreAprobado(sem);
   }
 
   function manejarCambioPensum(ev) {
     const target = ev.target;
-    if (target.dataset && target.dataset.accion === 'cambiar-estado') {
+    if (!target || !target.dataset) return;
+    if (target.dataset.accion === 'cambiar-estado') {
       const codigo = target.dataset.codigo;
       const nuevo = target.value;
       cambiarEstadoUI(codigo, nuevo);
-    } else if (target.dataset && target.dataset.accion === 'cambiar-nota') {
+    } else if (target.dataset.accion === 'cambiar-nota') {
       const codigo = target.dataset.codigo;
       const valorRaw = target.value.trim();
       let num = null;
@@ -1784,14 +1811,11 @@
       const anterior = App.Store.estado.materias[codigo] ? U.clone(App.Store.estado.materias[codigo]) : null;
       const r = P.setNota(codigo, num);
       if (!r.cambiado) { UI.toast(r.error || 'No se pudo guardar la nota'); return; }
-      const corregido = r.estadoAplicado && r.estadoAplicado !== (App.Store.estado.materias[codigo].estado);
-      if (r.estadoAplicado && anterior && anterior.estado !== r.estadoAplicado) {
-        UI.toast('Estado ajustado a ' + r.estadoAplicado + ' por coherencia nota/estado', {
+      if (r.estadoCambiado) {
+        UI.toast(codigo + ' → ' + r.estadoAplicado + ' (' + num + ')', {
           accion: 'Deshacer',
           onAccion: function () { P.restaurarRegistro(codigo, anterior); refrescarPensumPreservando(); }
         });
-      } else if (corregido) {
-        UI.toast('Nota guardada con ajuste de estado');
       }
       refrescarPensumPreservando();
     }
@@ -1825,15 +1849,15 @@
     const pendientes = stats.materias.filter(function (m) { return P.getEstado(m.codigo) !== 'aprobada'; });
     if (pendientes.length === 0) { UI.toast('Todas las materias del semestre ya están aprobadas'); return; }
     UI.confirmar('Marcar semestre ' + semestre,
-      '¿Marcar las ' + pendientes.length + ' materias pendientes del semestre ' + semestre + ' como Aprobadas sin notas?',
+      '¿Marcar las ' + pendientes.length + ' materias pendientes del semestre ' + semestre + ' como Aprobadas?',
       'Sí, marcar', 'Cancelar').then(function (ok) {
       if (!ok) return;
       const antes = {};
       pendientes.forEach(function (m) {
         antes[m.codigo] = App.Store.estado.materias[m.codigo] ? U.clone(App.Store.estado.materias[m.codigo]) : null;
         P.setEstado(m.codigo, 'aprobada');
-        P.setNota(m.codigo, null);
       });
+      UI.semestresAbiertos.add(semestre);
       UI.toast('Semestre ' + semestre + ' marcado como aprobado', {
         accion: 'Deshacer',
         onAccion: function () {
@@ -1846,10 +1870,6 @@
   }
 
   function refrescarPensumPreservando() {
-    const abiertos = new Set();
-    document.querySelectorAll('#pensum-lista details[open]').forEach(function (d) {
-      if (d.dataset.semestre) abiertos.add(d.dataset.semestre);
-    });
     const focoActivo = document.activeElement;
     const focoCodigo = (focoActivo && focoActivo.dataset) ? focoActivo.dataset.codigo : null;
     const focoAccion = (focoActivo && focoActivo.dataset) ? focoActivo.dataset.accion : null;
@@ -1857,10 +1877,6 @@
     UI.actualizarListaPensum();
     UI.actualizarResumenPensum();
 
-    abiertos.forEach(function (s) {
-      const d = document.querySelector('#pensum-lista details[data-semestre="' + s + '"]');
-      if (d) d.open = true;
-    });
     if (focoCodigo && focoAccion) {
       const nuevo = document.querySelector('[data-codigo="' + focoCodigo + '"][data-accion="' + focoAccion + '"]');
       if (nuevo && typeof nuevo.focus === 'function') nuevo.focus();
@@ -1967,7 +1983,6 @@
     }
   };
 })();
-
 /* ---------- UI · Próximo ---------- */
 (function () {
   'use strict';
@@ -2013,11 +2028,23 @@
       refrescarProximo();
     });
 
+    /* F5: change + fallback de click sobre checkbox */
     lista.addEventListener('change', manejarCambioProximo);
+    lista.addEventListener('click', function (ev) {
+      const chk = ev.target && ev.target.matches && ev.target.matches('input[type="checkbox"][data-codigo]') ? ev.target : null;
+      if (!chk) return;
+      setTimeout(function () {
+        if (!chk.dataset || !chk.dataset.codigo) return;
+        const codigos = chk.dataset.codigo.split(',');
+        const esperado = codigos.every(function (c) { return P.estaPreseleccionada(c); });
+        if (chk.checked !== esperado) manejarCambioProximo({ target: chk });
+      }, 0);
+    });
 
     refrescarProximo();
   };
 
+  /* F4: .motor-item construido como <label> para que toda la tarjeta sea zona de toque del checkbox. */
   function refrescarProximo() {
     const resumen = document.getElementById('proximo-resumen');
     const lista = document.getElementById('proximo-lista');
@@ -2074,7 +2101,7 @@
         const b = item.pareja;
         const codigos = [a.materia.codigo, b.materia.codigo];
         const marcado = codigos.every(function (c) { return presel.includes(c); });
-        const itemEl = el('div', { className: 'motor-item' });
+        const itemEl = el('label', { className: 'motor-item', style: { cursor: 'pointer' } });
         const chk = el('input', {
           type: 'checkbox', dataset: { codigo: codigos.join(','), par: '1' },
           attrs: { 'aria-label': 'Seleccionar par ' + codigos.join(' + ') }
@@ -2101,7 +2128,7 @@
         const a = item.principal;
         const codigo = a.materia.codigo;
         const marcado = presel.includes(codigo);
-        const itemEl = el('div', { className: 'motor-item' });
+        const itemEl = el('label', { className: 'motor-item', style: { cursor: 'pointer' } });
         const chk = el('input', {
           type: 'checkbox', dataset: { codigo: codigo },
           attrs: { 'aria-label': 'Seleccionar ' + codigo }
@@ -2113,7 +2140,7 @@
         const titulo = el('div');
         titulo.innerHTML =
           '<strong class="texto-mono">' + U.escaparHTML(codigo) + '</strong>' +
-          ' · ' + a.materia.nombre +
+          ' · ' + U.escaparHTML(a.materia.nombre) +
           ' <span class="texto-tenue">(' + a.materia.creditos + ' cr)</span>';
         contenido.appendChild(titulo);
         contenido.appendChild(el('div', { className: 'motor-razon', textContent: textoRazon(a) }));
@@ -2177,12 +2204,13 @@
     return h;
   }
 
+  /* F5: Guardas para dataset.codigo ausente */
   function manejarCambioProximo(ev) {
     const chk = ev.target;
-    if (!chk || chk.type !== 'checkbox') return;
-    const codigos = chk.dataset.codigo.split(',');
+    if (!chk || chk.type !== 'checkbox' || !chk.dataset || !chk.dataset.codigo) return;
+    const codigos = chk.dataset.codigo.split(',').filter(Boolean);
+    if (codigos.length === 0) return;
     const esPar = chk.dataset.par === '1';
-    const antes = P.getPreseleccion().slice();
     if (chk.checked) {
       if (esPar) {
         codigos.forEach(function (c) {
@@ -2565,7 +2593,6 @@
     }
   };
 })();
-
 /* ---------- UI · Horario ---------- */
 (function () {
   'use strict';
@@ -2685,7 +2712,6 @@
     desktop.appendChild(grid);
     wrap.appendChild(desktop);
 
-    // Vista móvil por día (< 720px)
     const movil = el('div', { className: 'horario-movil' });
     const diasBar = el('div', { className: 'fila', style: { gap: '6px', marginBottom: '10px', flexWrap: 'wrap' } });
     U.nombresDiasCortos.forEach(function (dc, idx) {
@@ -2746,7 +2772,6 @@
     }
     wrap.appendChild(movil);
 
-    // Listado de materias activas con acceso rápido a editar horario
     const secMaterias = el('div', { className: 'seccion', style: { marginTop: '16px' } });
     secMaterias.appendChild(el('h3', { className: 'seccion-titulo', textContent: 'Materias cursando / preseleccionadas' }));
     const codigosActivos = Array.from(new Set(
@@ -3175,7 +3200,7 @@
       grid.appendChild(el('div', { className: 'texto-tenue texto-pequeno negrita', textContent: d }));
     });
 
-    const primerDia = new Date(anio, mes - 1, 1).getDay(); // 0=Dom..6=Sab
+    const primerDia = new Date(anio, mes - 1, 1).getDay();
     const offsetLunes = (primerDia + 6) % 7;
     const diasEnMes = new Date(anio, mes, 0).getDate();
     const detalleDia = el('div', { style: { marginTop: '12px' } });
@@ -3309,12 +3334,10 @@
     cont.innerHTML = '';
     const cfg = App.Store.estado.config;
 
-    // 1. Preferencias académicas
     const secPref = el('div', { className: 'seccion' });
     secPref.appendChild(el('h2', { className: 'seccion-titulo', textContent: 'Preferencias académicas' }));
     const cardPref = el('div', { className: 'tarjeta' });
 
-    // Tema
     cardPref.appendChild(el('label', { className: 'negrita', textContent: 'Tema de interfaz' }));
     const selTema = el('select', { className: 'select' });
     [['auto', 'Automático (según sistema)'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].forEach(function (op) {
@@ -3329,7 +3352,6 @@
     });
     cardPref.appendChild(selTema);
 
-    // Período actual
     cardPref.appendChild(el('label', { className: 'negrita', style: { display: 'block', marginTop: '10px' }, textContent: 'Período actual (ej. 2027-1)' }));
     const inpPer = el('input', { className: 'campo', type: 'text', value: cfg.periodoActual });
     inpPer.addEventListener('change', function () {
@@ -3341,7 +3363,6 @@
     });
     cardPref.appendChild(inpPer);
 
-    // Límite de créditos
     cardPref.appendChild(el('label', { className: 'negrita', style: { display: 'block', marginTop: '10px' }, textContent: 'Límite de créditos por semestre (12–30)' }));
     const inpLim = el('input', { className: 'campo', type: 'number', min: 12, max: 30, value: cfg.limiteCreditos });
     inpLim.addEventListener('change', function () {
@@ -3357,7 +3378,6 @@
     });
     cardPref.appendChild(inpLim);
 
-    // Meta de nota
     cardPref.appendChild(el('label', { className: 'negrita', style: { display: 'block', marginTop: '10px' }, textContent: 'Meta de nota en calculadora (0–100)' }));
     const inpMeta = el('input', { className: 'campo', type: 'number', min: 0, max: 100, value: cfg.metaNota });
     inpMeta.addEventListener('change', function () {
@@ -3372,7 +3392,6 @@
     });
     cardPref.appendChild(inpMeta);
 
-    // Créditos totales oficiales
     cardPref.appendChild(el('label', { className: 'negrita', style: { display: 'block', marginTop: '10px' }, textContent: 'Créditos totales oficiales (opcional, vacío = suma real del pensum)' }));
     const inpCredOf = el('input', {
       className: 'campo',
@@ -3394,7 +3413,6 @@
     });
     cardPref.appendChild(inpCredOf);
 
-    // Redondeo
     const filaRed = el('label', { className: 'fila', style: { gap: '8px', marginTop: '12px', cursor: 'pointer' } });
     const chkRed = el('input', { type: 'checkbox' });
     chkRed.checked = !!cfg.redondearNotaFinal;
@@ -3409,7 +3427,6 @@
     secPref.appendChild(cardPref);
     cont.appendChild(secPref);
 
-    // 2. Respaldo JSON
     const secResp = el('div', { className: 'seccion' });
     secResp.appendChild(el('h2', { className: 'seccion-titulo', textContent: 'Respaldo y sincronización (Web ↔ APK)' }));
     const cardResp = el('div', { className: 'tarjeta' });
@@ -3460,7 +3477,6 @@
     secResp.appendChild(cardResp);
     cont.appendChild(secResp);
 
-    // 3. Diagnóstico y mantenimiento
     const secDiag = el('div', { className: 'seccion' });
     secDiag.appendChild(el('h2', { className: 'seccion-titulo', textContent: 'Diagnóstico y datos' }));
     const cardDiag = el('div', { className: 'tarjeta' });
@@ -3514,15 +3530,32 @@
     cont.appendChild(el('p', { className: 'texto-tenue texto-pequeno', textContent: 'Selecciona un archivo .json o pega el contenido abajo:' }));
     const inpFile = el('input', { type: 'file', accept: '.json,application/json', style: { margin: '8px 0' } });
     const ta = el('textarea', { className: 'campo', rows: 6, placeholder: '{"app":"pensum-inteligente", ...}' });
+    const resumenBox = el('div', { className: 'texto-tenue texto-pequeno', style: { marginTop: '6px' } });
+
+    function actualizarPreview() {
+      if (!ta.value.trim()) { resumenBox.textContent = ''; return; }
+      const prep = App.Respaldo.prepararImportacion(ta.value);
+      if (!prep.ok) {
+        resumenBox.textContent = '⚠️ ' + prep.error;
+        return;
+      }
+      const r = App.Respaldo.resumenImportacion(prep.estado);
+      resumenBox.textContent = 'Contenido válido: ' + r.materias + ' materia(s), ' +
+        r.eventos + ' evento(s), ' + r.bloqueos + ' bloqueo(s), ' + r.preseleccion + ' preseleccionada(s).';
+    }
+
     inpFile.addEventListener('change', function () {
       const file = inpFile.files && inpFile.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = function () { ta.value = String(reader.result || ''); };
+      reader.onload = function () { ta.value = String(reader.result || ''); actualizarPreview(); };
       reader.readAsText(file);
     });
+    ta.addEventListener('input', actualizarPreview);
+
     cont.appendChild(inpFile);
     cont.appendChild(ta);
+    cont.appendChild(resumenBox);
 
     UI.modal({
       titulo: 'Importar respaldo JSON',
@@ -3672,8 +3705,8 @@
 
     probar('T6: Cálculo de índice general ponderado por créditos', function () {
       const sim = App.Store.getDefault();
-      sim.materias['MAT-0140'] = { estado: 'aprobada', nota: 80, periodo: '2026-1', seccion: '', horario: [], parciales: { componentes: [] }, historial: [] }; // 4 cr
-      sim.materias['BIO-0140'] = { estado: 'aprobada', nota: 90, periodo: '2026-1', seccion: '', horario: [], parciales: { componentes: [] }, historial: [] }; // 3 cr
+      sim.materias['MAT-0140'] = { estado: 'aprobada', nota: 80, periodo: '2026-1', seccion: '', horario: [], parciales: { componentes: [] }, historial: [] };
+      sim.materias['BIO-0140'] = { estado: 'aprobada', nota: 90, periodo: '2026-1', seccion: '', horario: [], parciales: { componentes: [] }, historial: [] };
       sim.materias['FIS-0140'] = { estado: 'retirada', nota: null, periodo: '2026-1', seccion: '', horario: [], parciales: { componentes: [] }, historial: [] };
       const idx = App.Notas.calcularIndiceGeneral(sim);
       const esperado = Math.round(((80 * 4 + 90 * 3) / 7) * 100) / 100;
