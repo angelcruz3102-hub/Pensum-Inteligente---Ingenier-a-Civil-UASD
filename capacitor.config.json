@@ -1,0 +1,11 @@
+{
+  "appId": "com.pensuminteligente.uasd",
+  "appName": "Pensum Inteligente",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
