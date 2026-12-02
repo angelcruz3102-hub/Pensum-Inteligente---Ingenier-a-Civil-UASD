@@ -31,8 +31,14 @@ jobs:
           distribution: "temurin"
           java-version: ${{ env.JAVA_VERSION }}
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configurar Android SDK 34
+        run: |
+          SDK_MGR="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK_MGR" ]; then
+            SDK_MGR="$(which sdkmanager)"
+          fi
+          yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
+          "$SDK_MGR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Instalar dependencias
         run: npm install
@@ -45,10 +51,6 @@ jobs:
 
       - name: Sincronizar Capacitor Android
         run: npx cap sync android
-
-      - name: Instalar plataforma Android SDK 34
-        continue-on-error: true
-        run: yes | sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Compilar APK Debug
         working-directory: android
