@@ -88,16 +88,27 @@ jobs:
       - name: Instalar dependencias
         run: npm install
 
-      - name: Preparar carpeta web (www)
-        run: npm run copy:web
+      - name: Preparar y verificar carpeta web (www)
+        run: |
+          npm run copy:web
+          ls -la www
+          test -f www/index.html
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Subir artefacto de Pages
-        uses: actions/upload-pages-artifact@v3
+      - name: Empaquetar sitio para GitHub Pages
+        run: |
+          chmod -R +rX www
+          tar --dereference --hard-dereference --directory www -cvf "${{ runner.temp }}/artifact.tar" .
+
+      - name: Subir artefacto github-pages
+        uses: actions/upload-artifact@v4
         with:
-          path: www
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Desplegar en GitHub Pages
         id: deployment
