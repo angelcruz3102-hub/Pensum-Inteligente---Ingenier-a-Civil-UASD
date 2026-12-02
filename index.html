@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1e40af" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Pensum Inteligente · Ingeniería Civil UASD — gestión de pensum, calificaciones, índice académico, horario y recomendación de materias.">
+  <title>Pensum Inteligente · Ingeniería Civil UASD</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./pensum-data.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <noscript>
+    <div class="noscript" role="alert">
+      Pensum Inteligente necesita JavaScript activado para funcionar. Actívalo en la configuración de tu navegador y recarga la página.
+    </div>
+  </noscript>
+
+  <div id="app">
+    <header class="app-header" role="banner">
+      <h1 class="app-titulo">Pensum Inteligente</h1>
+      <button id="btn-tema" class="btn-icono" type="button" aria-label="Cambiar tema (claro, oscuro o automático)" title="Cambiar tema">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+      </button>
+    </header>
+
+    <main class="app-main" id="app-main" role="main">
+      <section id="vista-pensum" class="vista" data-vista="pensum" hidden aria-label="Pensum interactivo"></section>
+      <section id="vista-proximo" class="vista" data-vista="proximo" hidden aria-label="Próximo semestre"></section>
+      <section id="vista-notas" class="vista" data-vista="notas" hidden aria-label="Notas e índice académico"></section>
+      <section id="vista-horario" class="vista" data-vista="horario" hidden aria-label="Horario y agenda"></section>
+      <section id="vista-ajustes" class="vista" data-vista="ajustes" hidden aria-label="Ajustes y respaldo"></section>
+    </main>
+
+    <nav class="nav-inferior" id="nav-inferior" role="navigation" aria-label="Navegación principal">
+      <a href="#/pensum" class="nav-tab" data-tab="pensum" aria-label="Pensum">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        </svg>
+        <span>Pensum</span>
+      </a>
+      <a href="#/proximo" class="nav-tab" data-tab="proximo" aria-label="Próximo semestre">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
+        </svg>
+        <span>Próximo</span>
+      </a>
+      <a href="#/notas" class="nav-tab" data-tab="notas" aria-label="Notas e índice">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M3 3v18h18"></path>
+          <path d="M7 16l4-4 3 3 5-6"></path>
+        </svg>
+        <span>Notas</span>
+      </a>
+      <a href="#/horario" class="nav-tab" data-tab="horario" aria-label="Horario y agenda">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+          <path d="M16 2v4M8 2v4M3 10h18"></path>
+        </svg>
+        <span>Horario</span>
+      </a>
+      <a href="#/ajustes" class="nav-tab" data-tab="ajustes" aria-label="Ajustes">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Ajustes</span>
+      </a>
+    </nav>
+
+    <div id="modal-container" class="modal-container" aria-hidden="true"></div>
+    <div id="toast-container" class="toast-container" role="status" aria-live="polite" aria-atomic="false"></div>
+  </div>
+</body>
+</html>
